@@ -1,0 +1,43 @@
+# Python environments and generated caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Notebook checkpoint copies (keep actual notebooks versioned)
+.ipynb_checkpoints/
+
+# Local agent context and personal project notes (at any depth)
+AGENTS.md
+AGENT.md
+PROJECT_NOTES.md
+
+# Generated ML artifacts; code/configuration and notebooks remain versioned
+/ml/models/
+/ml/results/
+/ml/runs/
+/ml/data/
+/ml/preprocessed/
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Generated firmware/build output; do not ignore STM32 project configuration
+/firmware/build/
+/firmware/Debug/
+/firmware/Release/
+*.o
+*.obj
+*.elf
+*.axf
+*.map
+
+# Operating-system metadata
+.DS_Store
+Thumbs.db
