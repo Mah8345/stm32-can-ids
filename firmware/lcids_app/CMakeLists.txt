@@ -68,4 +68,4 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 )
 
 # STM32CubeAIStudio — added by STM32CubeAI Studio
-include(STM32CubeAIStudio.cmake)
+include(CubeAI/STM32CubeAIStudio.cmake)
