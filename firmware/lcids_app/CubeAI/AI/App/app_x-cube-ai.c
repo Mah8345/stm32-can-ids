@@ -175,7 +175,6 @@ stai_return_code aiRun() {
   /* Perform the inference */
   ret_code = stai_network_run(network_context, STAI_MODE_SYNC);
   if (ret_code != STAI_SUCCESS) {
-      ret_code = stai_network_get_error(network_context);
       LC_PRINT("Inference failed with error code %s\r\n", stai_get_return_code_name(ret_code));
   };
   /** End of inference */
@@ -190,8 +189,6 @@ stai_return_code aiRun() {
   LC_PRINT(" duration SysTick: %" PRIu32" ms\r\n", end_tick - start_tick);
   LC_PRINT(" CPU cycles      : %" PRIu32 "\r\n", end_dwt);
   LC_PRINT(" CPU cycles (avg): %" PRIu32 "\r\n", total_cycles / ++inference_nb);
-  LC_PRINT(" Sleep for 5s...\r\n");
-  HAL_Delay(5000);
 
   return ret_code;
 }
@@ -201,13 +198,49 @@ stai_return_code aiRun() {
 int acquire_and_process_data()
 {
   /* USER CODE BEGIN acquire_and_process_data */
-  /* fill the inputs of the c-model
-  for (int idx=0; idx < STAI_NETWORK_IN_NUM; idx++ )
+  /* Fuzzy_dataset validation windows, oldest ID first. */
+  static const struct {
+    uint32_t ids[7];
+    uint8_t payload[8];
+    const char *description;
+  } windows[] = {
+    {
+      {0x260, 0x2A0, 0x329, 0x2C0, 0x545, 0x430, 0x4B1},
+      {0x29, 0x27, 0x27, 0x23, 0x00, 0x00, 0x00, 0x9A},
+      "2063456 (expected NORMAL)"
+    },
+    {
+      {0x4F0, 0x350, 0x690, 0x130, 0x131, 0x140, 0x3B5},
+      {0x0A, 0x03, 0xF8, 0x4A, 0xF8, 0x21, 0xA6, 0x43},
+      "2067391 (expected ATTACK)"
+    }
+  };
+  static unsigned index = 0;
+  const uint32_t *can_ids = windows[index].ids;
+  const uint8_t *payload = windows[index].payload;
+  LC_PRINT(" Fuzzy window: %s\r\n", windows[index].description);
+  index = (index + 1U) % (sizeof windows / sizeof windows[0]);
+  float (*ids_input)[29] = (float (*)[29])stai_input[0];
+  float (*payload_input)[8] = (float (*)[8])stai_input[1];
+
+  /* Refill both tensors MSB first: inference reuses their memory. */
+  for (unsigned row = 0; row < 7; ++row)
   {
-      stai_input[idx] = ....
+    for (unsigned col = 0; col < 29; ++col)
+    {
+      uint32_t mask = 1U << (28U - col);
+      ids_input[row][col] = (can_ids[row] & mask) ? 1.0f : 0.0f;
+    }
   }
 
-  */
+  for (unsigned row = 0; row < 8; ++row)
+  {
+    for (unsigned col = 0; col < 8; ++col)
+    {
+      uint32_t mask = 1U << (7U - col);
+      payload_input[row][col] = (payload[row] & mask) ? 1.0f : 0.0f;
+    }
+  }
   return 0;
   /* USER CODE END acquire_and_process_data */
 }
@@ -215,14 +248,17 @@ int acquire_and_process_data()
 int post_process()
 {
   /* USER CODE BEGIN post_process */
-  /* process the predictions
-  for (int idx=0; idx < STAI_NETWORK_OUT_NUM; idx++ )
+  float probability;
+  memcpy(&probability, stai_output[0], sizeof probability);
+  if (!(probability >= 0.0f && probability <= 1.0f))
   {
-      stai_output[idx] = ....
+    LC_PRINT(" Invalid attack probability\r\n");
+    return -1;
   }
 
-  */
-  return 0;
+  /* The normal test window scores around 1e-16; LC_PRINT lacks %e. */
+  LC_PRINT(" Attack probability: %.18f\r\n", (double)probability);
+  return probability >= 0.5f;
   /* USER CODE END post_process */
 }
 
@@ -234,14 +270,17 @@ int post_process()
 void main_loop() {
   /* USER CODE BEGIN main_loop */
   while (1) {
-    /* 1 - Acquire, pre-process and fill the input buffers */
-    acquire_and_process_data();
-
-    /* 2 - Call inference engine */
-    aiRun();
-
-    /* 3 - Post-process the predictions */
-    post_process();
+    if (acquire_and_process_data() == 0 && aiRun() == STAI_SUCCESS)
+    {
+      int prediction = post_process();
+      if (prediction >= 0)
+      {
+        LC_PRINT(" Classification: %s (%d)\r\n",
+                 prediction ? "ATTACK" : "NORMAL", prediction);
+      }
+    }
+    LC_PRINT(" Sleep for 5s...\r\n");
+    HAL_Delay(5000);
   }
   /* USER CODE END main_loop */
 }
